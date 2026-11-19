@@ -62,6 +62,45 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     },
     highlights: [
       {
+        kind: "fixed",
+        title: { en: "VERBOSE=0 keeps request bodies out of debug logs", zh: "VERBOSE=0 正确关闭请求正文日志" },
+        description: {
+          en: "Only VERBOSE=1 or true enables DEBUG logging. Default failover INFO/WARN events remain visible without full request bodies.",
+          zh: "仅 VERBOSE=1 或 true 开启 DEBUG；主备 INFO/WARN 仍默认可见，无需输出完整请求正文。",
+        },
+        location: { en: "MIMO2CODEX_VERBOSE", zh: "MIMO2CODEX_VERBOSE" },
+      },
+      {
+        kind: "improved",
+        title: { en: "Failover events are visible by default", zh: "主备切换日志默认可见" },
+        description: {
+          en: "Terminal logs show breaker opening, backup route selection, recovery on successful response headers and all-candidate cooldowns, without DEBUG or admin storage. Error and retry policies are unchanged.",
+          zh: "终端默认记录熔断开启、选中备用路由、成功响应头到达后的恢复和全部候选冷却，无需 DEBUG 或管理台存储；错误与重试策略不变。",
+        },
+        location: { en: "Gateway terminal logs", zh: "网关终端日志" },
+      },
+      {
+        kind: "fixed",
+        title: { en: "Preferred providers support model failover", zh: "首选提供方支持同模型主备切换" },
+        description: {
+          en: "glm-5.3@anoe prefers anoe and switches subsequent requests to a same-model backup after two consecutive 429 failures. Catalog names remain model@provider.id.",
+          zh: "glm-5.3@anoe 优先走 anoe，连续两次 429 后将后续请求切到同模型备用站；目录命名仍为 model@provider.id。",
+        },
+        location: { en: "Codex model catalog", zh: "Codex 模型目录" },
+      },
+      {
+        kind: "new",
+        title: {
+          en: "Route shared model names to local providers",
+          zh: "同名模型可路由到本机上游",
+        },
+        description: {
+          en: "Optional upstreamId maps each catalog model to its provider's wire name. Local loopback proxies can explicitly use no authentication without sending a Bearer header.",
+          zh: "可选 upstreamId 将目录模型映射为各上游的实际名称；本机回环代理可显式配置不鉴权，不再发送 Bearer 头。",
+        },
+        location: { en: "Providers / Models", zh: "提供方 / 模型" },
+      },
+      {
         kind: "improved",
         title: {
           en: "One catalog file for Codex and the gateway",

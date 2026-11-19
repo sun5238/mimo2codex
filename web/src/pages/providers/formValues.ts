@@ -59,6 +59,7 @@ export function emptyFormValues(): FormValues {
     displayName: "",
     baseUrl: "",
     envKey: "",
+    authMode: "bearer",
     defaultModel: "",
     wireApi: "chat",
     wireApiDisplay: "chat",
@@ -89,6 +90,8 @@ export function specToFormValues(spec: GenericProviderSpec): FormValues {
     ...spec,
     shortcut: spec.shortcut ?? "",
     displayName: spec.displayName ?? "",
+    envKey: spec.envKey ?? "",
+    authMode: spec.authMode ?? "bearer",
     wireApi: wire,
     wireApiDisplay: wire,
     models: spec.models ? spec.models.map((m) => ({ ...m })) : [],
@@ -137,14 +140,19 @@ export function formValuesToSpec(form: FormValues): GenericProviderSpec {
   const out: GenericProviderSpec = {
     id: form.id.trim(),
     baseUrl: form.baseUrl.trim(),
-    envKey: form.envKey.trim(),
     defaultModel: form.defaultModel.trim(),
   };
+  if (form.authMode === "none") out.authMode = "none";
+  else out.envKey = form.envKey?.trim() ?? "";
   if (form.shortcut?.trim()) out.shortcut = form.shortcut.trim();
   if (form.displayName?.trim()) out.displayName = form.displayName.trim();
   if (form.wireApiDisplay === "responses") out.wireApi = "responses";
   const models = (form.models ?? [])
-    .map((m) => ({ ...m, id: (m.id ?? "").trim() }))
+    .map((m) => ({
+      ...m,
+      id: (m.id ?? "").trim(),
+      upstreamId: m.upstreamId?.trim() || undefined,
+    }))
     .filter((m) => m.id);
   if (models.length > 0) out.models = models;
   // features 同时承载 boolean 子开关与 string 字段（enhanceErrorPreset），用 union 类型。

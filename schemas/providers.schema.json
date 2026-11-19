@@ -39,7 +39,13 @@
         },
         "envKey": {
           "type": "string",
-          "description": "Name of the environment variable holding this provider's API key (required). <NAME>_BASE_URL overrides baseUrl if set."
+          "minLength": 1,
+          "description": "Name of the API key environment variable. Required for bearer auth; omit for authMode none. <NAME>_BASE_URL overrides baseUrl if set."
+        },
+        "authMode": {
+          "enum": ["bearer", "none"],
+          "default": "bearer",
+          "description": "Upstream authentication. none sends no Authorization header and is allowed only for loopback base URLs, including runtime overrides."
         },
         "defaultModel": {
           "type": "string",
@@ -61,13 +67,26 @@
         },
         "features": { "$ref": "#/$defs/features" }
       },
-      "required": ["id", "baseUrl", "envKey", "defaultModel"]
+      "required": ["id", "baseUrl", "defaultModel"],
+      "allOf": [{
+        "if": { "properties": { "authMode": { "const": "none" } }, "required": ["authMode"] },
+        "then": {
+          "not": { "required": ["envKey"] },
+          "properties": {
+            "baseUrl": {
+              "pattern": "^https?://(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::[0-9]+)?(?:/|$)"
+            }
+          }
+        },
+        "else": { "required": ["envKey"] }
+      }]
     },
     "model": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string", "description": "Model id as sent upstream (required)." },
+        "id": { "type": "string", "description": "Canonical model id shared with codex-catalog.json (required)." },
+        "upstreamId": { "type": "string", "minLength": 1, "description": "Actual upstream model id when it differs from id. Defaults to id." },
         "aliases": {
           "type": "array",
           "items": { "type": "string" },

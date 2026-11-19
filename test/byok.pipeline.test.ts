@@ -61,6 +61,13 @@ function userWithByok(providerId: string, plain: string): UserRow {
 }
 
 describe("resolveRuntimeForUser", () => {
+  it("never adds BYOK credentials to an unauthenticated provider", () => {
+    const user = userWithByok("theta", "private-key");
+    const noAuthRuntime = { baseUrl: "http://127.0.0.1:3030/v1", apiKey: "", flags: {} };
+    expect(resolveRuntimeForUser(noAuthRuntime, "theta", user, cfg)).toEqual({
+      runtime: noAuthRuntime, source: "shared",
+    });
+  });
   it("returns the shared runtime when user is null (local mode)", () => {
     const r = resolveRuntimeForUser(runtime, "mimo", null, cfg);
     expect(r.source).toBe("shared");

@@ -72,10 +72,26 @@ the model's `contextWindow` (used by the gateway's chat-side compaction), it
 must match the base record on every provider. Differing provider limits cannot
 be represented by one shared record and are rejected rather than silently
 overridden. Adding another provider for an existing model needs no new
-catalog record; adding a new base model does. `@provider-id` explicitly selects
-one upstream and does not fail over. Bare ids remain routable (and can be
-selected with the static file), but are not listed in the remote catalog.
+catalog record; adding a new base model does. For generic providers,
+`@provider-id` selects the preferred upstream, not an exclusive upstream:
+`glm-5.3@anoe` prefers anoe, with other configured generic providers declaring
+`glm-5.3` as backups. Two consecutive HTTP 429 failures open its breaker;
+subsequent requests use an available backup during cooldown. The preferred
+provider is tried again after cooldown. If all candidates are open, the
+gateway requests the preferred provider and relays its real error. Other
+failures and mid-stream disconnects do not trigger this breaker, and the
+gateway does not replay the failing request itself. Bare names retain
+configuration-order routing but are not advertised in the remote catalog.
 `/v1/models` remains a separate OpenAI-style list.
+
+Failover events are written to the gateway's stderr even without `--verbose`
+or admin storage: `upstream circuit breaker opened` / `reopened` include the
+provider, wire model, consecutive 429 count, `cooldownMs` and `retryAt`;
+`upstream failover route selected` reports `clientModel`, `preferredProvider`
+and `actualProvider` on each backup request. `upstream circuit breaker recovered`
+means successful response headers arrived, not that a stream completed.
+`upstream route has no available candidate` is a WARN for all candidates in
+cooldown. These events do not include credentials, URLs or request bodies.
 
 If the default catalog file does not exist, normal proxy traffic still works
 but `/model_catalog` returns 503: no catalog can be generated without the

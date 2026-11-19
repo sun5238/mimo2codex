@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setVerbose } from "../src/util/log.js";
 
 import {
   BASE_COOLDOWN_MS,
@@ -26,6 +27,8 @@ beforeEach(() => {
   resetBreaker();
 });
 
+afterEach(() => vi.restoreAllMocks());
+
 describe("injectedRetryAfterSec", () => {
   it("relays the upstream value verbatim (priority)", () => {
     expect(injectedRetryAfterSec(err429({ retryAfterSec: 60 }))).toBe(60);
@@ -49,6 +52,31 @@ describe("injectedRetryAfterSec", () => {
 describe("lane breaker", () => {
   const LANE = "alpha";
   const MODEL = "shared-model";
+
+  it("logs opening, reopening and recovery without verbose or healthy-request noise", () => {
+    setVerbose(false);
+    const output = vi.spyOn(console, "error").mockImplementation(() => {});
+    const t0 = 1_000_000;
+    recordLane429(LANE, MODEL, t0);
+    recordLaneSuccess(LANE, MODEL);
+    expect(output).not.toHaveBeenCalled();
+    recordLane429(LANE, MODEL, t0);
+    recordLane429(LANE, MODEL, t0);
+    expect(output).toHaveBeenLastCalledWith(expect.stringContaining("INFO"), "upstream circuit breaker opened", {
+      provider: LANE, upstreamModel: MODEL, reason: "consecutive_429",
+      consecutive429: 2, cooldownMs: BASE_COOLDOWN_MS,
+      retryAt: new Date(t0 + BASE_COOLDOWN_MS).toISOString(),
+    });
+    recordLane429(LANE, MODEL, t0 + BASE_COOLDOWN_MS);
+    expect(output).toHaveBeenLastCalledWith(expect.stringContaining("INFO"), "upstream circuit breaker reopened",
+      expect.objectContaining({ cooldownMs: BASE_COOLDOWN_MS * 2 }));
+    recordLaneSuccess(LANE, MODEL);
+    expect(output).toHaveBeenLastCalledWith(expect.stringContaining("INFO"), "upstream circuit breaker recovered", {
+      provider: LANE, upstreamModel: MODEL, reason: "upstream_response_received",
+    });
+    recordLaneSuccess(LANE, MODEL);
+    expect(output).toHaveBeenCalledTimes(3);
+  });
 
   it("stays closed below the consecutive-429 threshold", () => {
     recordLane429(LANE, MODEL);

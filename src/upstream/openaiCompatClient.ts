@@ -71,9 +71,7 @@ function buildUrl(baseUrl: string, path: string): string {
 }
 
 function authHeader(apiKey: string): Record<string, string> {
-  // Both MiMo and DeepSeek accept the OpenAI-style Bearer scheme, which is
-  // also more universally supported by intermediaries than the api-key header.
-  return { Authorization: `Bearer ${apiKey}` };
+  return apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
 }
 
 async function readSnippet(res: Response): Promise<string | undefined> {

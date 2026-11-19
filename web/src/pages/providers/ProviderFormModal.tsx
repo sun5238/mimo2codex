@@ -83,6 +83,7 @@ export function ProviderFormModal({
   // hasUserCustomizedFeatures 保护，已经勾过任何 feature 的存量配置不会被覆盖。
   const watchedBaseUrl = Form.useWatch("baseUrl", form);
   const watchedModel = Form.useWatch("defaultModel", form);
+  const watchedAuthMode = Form.useWatch("authMode", form) ?? "bearer";
   useEffect(() => {
     if (!presets.length) return;
     const preset = matchPresetClient(
@@ -236,14 +237,22 @@ export function ProviderFormModal({
           <Input placeholder={t("form.fields.baseUrlPlaceholder")} />
         </Form.Item>
 
-        <Form.Item
-          name="envKey"
-          label={t("form.fields.envKey")}
-          rules={[{ required: true, message: t("form.validate.envKeyRequired") }]}
-          extra={t("form.fields.envKeyHint")}
-        >
-          <Input placeholder={t("form.fields.envKeyPlaceholder")} />
+        <Form.Item name="authMode" label={t("form.fields.authMode")} extra={t("form.fields.authModeHint")}>
+          <Radio.Group>
+            <Radio.Button value="bearer">{t("form.fields.authBearer")}</Radio.Button>
+            <Radio.Button value="none">{t("form.fields.authNone")}</Radio.Button>
+          </Radio.Group>
         </Form.Item>
+        {watchedAuthMode !== "none" && (
+          <Form.Item
+            name="envKey"
+            label={t("form.fields.envKey")}
+            rules={[{ required: true, message: t("form.validate.envKeyRequired") }]}
+            extra={t("form.fields.envKeyHint")}
+          >
+            <Input placeholder={t("form.fields.envKeyPlaceholder")} />
+          </Form.Item>
+        )}
 
         <Form.Item
           name="defaultModel"
@@ -417,12 +426,19 @@ export function ProviderFormModal({
                 >
                   <Form.Item
                     {...field}
-                    label="model id"
+                    label={t("form.models.id")}
                     name={[field.name, "id"]}
                     rules={[{ required: true }]}
                     style={{ marginBottom: 8 }}
                   >
                     <Input placeholder={t("form.models.idPlaceholder")} />
+                  </Form.Item>
+                  <Form.Item
+                    name={[field.name, "upstreamId"]}
+                    label={t("form.models.upstreamId")}
+                    style={{ marginBottom: 8 }}
+                  >
+                    <Input placeholder={t("form.models.upstreamIdPlaceholder")} />
                   </Form.Item>
                   <Space wrap>
                     <Form.Item

@@ -49,6 +49,30 @@ afterEach(() => {
 });
 
 describe("selectProvider routing priority (PR #6 regression)", () => {
+  it("routes the same catalog id to each provider's actual upstream model id", () => {
+    const anoe = createGenericProvider({
+      id: "anoe", baseUrl: "https://example.test/v1", envKey: "ANOE_API_KEY",
+      defaultModel: "glm-5.3", models: [{ id: "glm-5.3" }],
+    });
+    const theta = createGenericProvider({
+      id: "theta", baseUrl: "http://localhost:3030/v1", authMode: "none",
+      defaultModel: "glm-5.3", models: [{ id: "glm-5.3", upstreamId: "GLM-5.3" }],
+    });
+    initRegistry([anoe, theta]);
+    // The production bootstrap derives these aliases before routing.
+    theta.builtinModels[0].aliases = ["glm-5.3@theta"];
+    const cfg = makeConfig({
+      defaultProviderId: "theta",
+      providers: { mimo: null, deepseek: null, anoe: fakeRuntime,
+        theta: { apiKey: "", baseUrl: "http://localhost:3030/v1", flags: {} } },
+    });
+    expect(selectProvider("glm-5.3@theta", cfg).upstreamModel).toBe("GLM-5.3");
+    expect(selectProvider("glm-5.3", cfg).upstreamModel).toBe("glm-5.3");
+    expect(selectProvider("unknown-model", cfg).upstreamModel).toBe("GLM-5.3");
+    expect(selectProvider("unknown-model", cfg, {
+      providerId: "theta", modelId: "glm-5.3",
+    }).upstreamModel).toBe("GLM-5.3");
+  });
   it("case A: generic with declared model + key wins over built-in mimo with key", () => {
     initRegistry([createGenericProvider(companyMimoSpec)]);
     const cfg = makeConfig({

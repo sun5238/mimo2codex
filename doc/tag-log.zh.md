@@ -19,13 +19,21 @@ mimo2codex 的版本发布历史，按 tag 倒序排列。
 
 ## v0.5.29 (upcoming)
 
+- **[fix]** **VERBOSE=0 不再意外开启请求正文日志** — verbose 环境变量改为显式开启：仅 `1` 或 `true`（忽略大小写与首尾空白）启用 DEBUG；未设置、空值、`0`、`false` 和未知值均关闭，显式 `--verbose` 仍优先。主备 INFO/WARN 日志默认可见，不需要输出完整请求正文。
+
+- **[opt]** **主备日志默认可见，无需 DEBUG 或管理台持久化** — INFO 日志记录熔断开启/重新开启，包含提供方、实际模型名、连续 429 次数、冷却时间与可重试时间；每次选中备用路由记录客户端模型、首选/实际提供方及原因。熔断站收到成功响应头时记录恢复（不表示整段流已完成）。全部候选仍在冷却时输出 WARN，然后请求首选站。正常路由不增加日志，这些事件不包含凭据、URL 或请求正文。错误分类、重试与路由策略均不变。
+
+- **[fix]** **带提供方后缀的模型支持首选上游与主备切换** — generic `模型@provider.id` 请求优先走指定提供方，并将已配置且声明相同基础模型 ID 的 generic provider 加入备用候选。首选站连续两次 429 后熔断，后续请求切到可用备用站，冷却到期再尝试首选站；全部候选熔断时请求首选站并透传真实错误。目录仍只发布带提供方后缀的入口。流式与非流式测试覆盖 `glm-5.3@anoe` 切到 theta、`GLM-5.3` 实际模型名、Retry-After 与无鉴权请求。非 429 错误和流中断仍不触发该熔断器。
+
+- **[new]** **按 provider 指定上游模型 ID 与本机无鉴权代理** —— `models[].id` 保持 Codex 目录使用的裸模型名；可选 `upstreamId` 是发送给该上游的实际名称，例如 `glm-5.3@theta` 向上游发送 `GLM-5.3`。显式设置 `authMode: "none"` 后，回环地址上游不要求密钥、不发送 Authorization，用户配置 BYOK 也不会意外带上凭据；默认仍为 Bearer。运行时覆盖为非本机地址会报错，管理台编辑器也支持这两项配置。theta 可与其他 provider 共用同一条 GLM 模型信息，手动代理未启动时也会显示在 `/model_catalog`。CodeFuse 若往 Codex 主配置写回顶层 `model_catalog_json`，启动网关 profile 前需要手动注释该行，让 Codex 使用 `model_catalog_url`。
+
 - **[opt]** **Codex 目录编辑器 schema 从 Codex 源码生成** —— `npm run schema:codex-catalog -- /path/to/codex` 从目标 checkout 的 `schemars` 派生结果导出完整的 `ModelsResponse`/`ModelInfo` schema，并少量补充指令模板约束、serde shell 别名及非负上下文窗口。不再手工维护不完整的字段清单；Codex 升级后同时运行原生解码校验。
 
 - **[opt]** **Codex 原生目录以裸名存储、远端按 provider 展开** —— `codex-catalog.json` 是完整的 `ModelsResponse`，每个基础模型只写一条 `slug = display_name = 裸名`，可直接作为 Codex 的 `model_catalog_json`。通过 `model_catalog_url` 发布时，网关按已启用 provider 克隆模型，**仅修改 slug/display_name** 为 `模型@provider.id`，其余元数据原样保留。必填 `ModelInfo` 项、窗口、推理档位和指令都在文件中配置，不由网关注入默认值。缺字段或基础模型记录则启动失败；默认文件缺失不影响普通转发，目录端点返回 503。新增提供同一基础模型的 provider 不需复制目录记录；升级验证分别解码静态和动态目录。
 
 - **[opt]** **模型别名只用 provider ID 作后缀** —— `providers.json` 不再单独配置 `lane`；派生别名和 Codex 目录 slug 统一为 `模型@provider.id`。如 `anoe` 接 ducky 时显示 `glm-5.3@anoe`，稳定的 provider id 不变。旧的 `@ducky` 模型选择需改成 `@anoe`；裸名路由和按 provider id 熔断的键保持不变。
 
-- **[opt]** **远端目录名称统一为可复制的 `模型@provider.id`** —— 静态文件记录使用裸名；网关远端响应里的所有模型（含单泳道模型）都以同一个可路由别名作为 `slug` 和 `display_name`。裸名仍可路由但不列入远端目录；显式别名锁定 provider。
+- **[opt]** **远端目录名称统一为可复制的 `模型@provider.id`** —— 静态文件记录使用裸名；网关远端响应里的所有模型（含单泳道模型）都以同一个可路由别名作为 `slug` 和 `display_name`。裸名仍可路由但不列入远端目录；generic 实例别名指定首选 provider，支持相同模型的备用上游。
 
 - **[fix]** **Codex 目录 schema 明确必填项与 Codex 默认值** —— 编辑器校验对齐 Codex 的 `ModelsResponse` 结构，支持 `audio` 模态、`ultra` 等非空自定义 reasoning 档位及空的档位列表。网关不再提供元数据默认值。
 

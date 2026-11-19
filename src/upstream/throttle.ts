@@ -1,4 +1,5 @@
 import type { UpstreamError } from "./openaiCompatClient.js";
+import { log } from "../util/log.js";
 
 // ---------------------------------------------------------------------------
 // P3 — 429 治理（重试归 codex，网关只染色 + 换道）。
@@ -78,6 +79,7 @@ export function recordLane429(
   const s = stateOf(providerId, modelId);
   s.consecutive429++;
   if (s.openedAt !== null || s.consecutive429 >= CONSECUTIVE_429_THRESHOLD) {
+    const reopening = s.openedAt !== null;
     // 重复 OPEN（试水失败）→ 翻倍；首次 OPEN → 基数。
     if (s.openedAt !== null) {
       s.cooldownMs = Math.min(s.cooldownMs * 2, MAX_COOLDOWN_MS);
@@ -88,12 +90,28 @@ export function recordLane429(
       );
     }
     s.openedAt = now;
+    log.info(reopening ? "upstream circuit breaker reopened" : "upstream circuit breaker opened", {
+      provider: providerId,
+      upstreamModel: modelId,
+      reason: "consecutive_429",
+      consecutive429: s.consecutive429,
+      cooldownMs: s.cooldownMs,
+      retryAt: new Date(now + s.cooldownMs).toISOString(),
+    });
   }
 }
 
 // 一次成功（2xx 响应到达）：清零计数、闭环熔断、冷却回基数。
 export function recordLaneSuccess(providerId: string, modelId: string): void {
-  laneStates.delete(`${providerId}:${modelId}`);
+  const key = `${providerId}:${modelId}`;
+  if (laneStates.get(key)?.openedAt != null) {
+    log.info("upstream circuit breaker recovered", {
+      provider: providerId,
+      upstreamModel: modelId,
+      reason: "upstream_response_received",
+    });
+  }
+  laneStates.delete(key);
 }
 
 // 路由辅助：候选里第一个未被熔断挡住的；全挡则返回 null（调用方照走 primary）。

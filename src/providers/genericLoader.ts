@@ -81,8 +81,12 @@ function parseModels(raw: unknown, providerId: string): ProviderModel[] {
     if (typeof obj.id !== "string" || !obj.id) {
       throw new GenericLoaderError(`provider "${providerId}" .models[${idx}].id must be a string`);
     }
+    if (obj.upstreamId !== undefined && (typeof obj.upstreamId !== "string" || !obj.upstreamId.trim())) {
+      throw new GenericLoaderError(`provider "${providerId}" .models[${idx}].upstreamId must be a nonempty string`);
+    }
     return {
       id: obj.id,
+      upstreamId: typeof obj.upstreamId === "string" ? obj.upstreamId : undefined,
       aliases: Array.isArray(obj.aliases) ? (obj.aliases as string[]) : undefined,
       displayName: typeof obj.displayName === "string" ? obj.displayName : undefined,
       supportsImages: typeof obj.supportsImages === "boolean" ? obj.supportsImages : undefined,
@@ -109,6 +113,9 @@ function parseSpec(raw: unknown, idx: number): GenericProviderSpec {
   if (!id) {
     throw new GenericLoaderError(`providers[${idx}].id is required`);
   }
+  if (obj.authMode !== undefined && obj.authMode !== "none" && obj.authMode !== "bearer") {
+    throw new GenericLoaderError(`providers[${idx}].authMode must be bearer or none`);
+  }
   const features =
     obj.features && typeof obj.features === "object"
       ? (obj.features as Record<string, unknown>)
@@ -119,7 +126,8 @@ function parseSpec(raw: unknown, idx: number): GenericProviderSpec {
     shortcut: typeof obj.shortcut === "string" ? obj.shortcut : undefined,
     displayName: typeof obj.displayName === "string" ? obj.displayName : undefined,
     baseUrl: typeof obj.baseUrl === "string" ? obj.baseUrl : "",
-    envKey: typeof obj.envKey === "string" ? obj.envKey : "",
+    envKey: typeof obj.envKey === "string" ? obj.envKey : undefined,
+    authMode: obj.authMode as GenericProviderSpec["authMode"],
     defaultModel: typeof obj.defaultModel === "string" ? obj.defaultModel : "",
     wireApi:
       obj.wireApi === "responses" || obj.wireApi === "chat"

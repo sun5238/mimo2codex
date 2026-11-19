@@ -99,6 +99,21 @@ describe("buildCodexModelCatalog", () => {
     };
   }
 
+  it("shares one base ModelInfo across providers with distinct wire model ids", () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "m2c-shared-catalog-"));
+    tmpDirs.push(dataDir);
+    const path = join(dataDir, "codex-catalog.json");
+    writeFileSync(path, JSON.stringify({ models: [info("glm-5.3", { context_window: 1000000 })] }));
+    const { body } = buildCodexModelCatalog([
+      makeProvider("anoe", [{ id: "glm-5.3" }]),
+      makeProvider("theta", [{ id: "glm-5.3", upstreamId: "GLM-5.3" }]),
+    ], path);
+    expect(JSON.parse(body).models).toEqual([
+      info("glm-5.3", { slug: "glm-5.3@anoe", display_name: "glm-5.3@anoe", context_window: 1000000 }),
+      info("glm-5.3", { slug: "glm-5.3@theta", display_name: "glm-5.3@theta", context_window: 1000000 }),
+    ]);
+  });
+
   it("expands bare Codex models per provider and only changes slug/display_name", () => {
     const dataDir = mkdtempSync(join(tmpdir(), "m2c-catalog-"));
     tmpDirs.push(dataDir);

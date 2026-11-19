@@ -79,6 +79,7 @@ export interface SetupSnippetsResponse {
 // Stored verbatim in providers.json.
 export interface GenericProviderModelSpec {
   id: string;
+  upstreamId?: string;
   aliases?: string[];
   displayName?: string;
   supportsImages?: boolean;
@@ -94,7 +95,8 @@ export interface GenericProviderSpec {
   shortcut?: string;
   displayName?: string;
   baseUrl: string;
-  envKey: string;
+  envKey?: string;
+  authMode?: "bearer" | "none";
   defaultModel: string;
   wireApi?: "chat" | "responses";
   models?: GenericProviderModelSpec[];

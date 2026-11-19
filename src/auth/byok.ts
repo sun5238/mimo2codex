@@ -26,7 +26,7 @@ export function resolveRuntimeForUser(
   user: UserRow | null,
   cfg: Config
 ): ResolvedRuntime {
-  if (!user) return { runtime: baseRuntime, source: "shared" };
+  if (!user || !baseRuntime.apiKey) return { runtime: baseRuntime, source: "shared" };
   // Master key is cached after the first load — see security/masterKey.ts —
   // so per-request cost is a single getter chain plus the AES-GCM decrypt
   // when BYOK is actually present.

@@ -25,7 +25,8 @@ export interface GenericProviderSpec {
   shortcut?: string;
   displayName?: string;
   baseUrl: string;
-  envKey: string;
+  envKey?: string;
+  authMode?: "bearer" | "none";
   defaultModel: string;
   // Default "chat" — translate Responses → ChatCompletions before forwarding.
   // Set "responses" when the upstream natively speaks the Codex Responses API
@@ -61,6 +62,17 @@ export interface GenericProviderSpec {
 }
 
 const RESERVED_IDS = new Set(["mimo", "deepseek"]);
+
+export function isLoopbackUpstream(baseUrl: string): boolean {
+  try {
+    const url = new URL(baseUrl);
+    return (url.protocol === "http:" || url.protocol === "https:")
+      && !url.username && !url.password
+      && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
 
 // 当 features.enhanceErrorPreset 命中已知厂商预设时，把 preset.recommendedSpec.features
 // 中**缺失**的字段补到运行时 features 上。用户已显式配置的字段不会被覆盖（"" / false 也算
@@ -110,8 +122,23 @@ export function validateSpec(spec: GenericProviderSpec): void {
   if (!spec.baseUrl) {
     throw new GenericProviderSpecError(`generic provider "${spec.id}" missing baseUrl`);
   }
-  if (!spec.envKey) {
+  if (spec.authMode && spec.authMode !== "bearer" && spec.authMode !== "none") {
+    throw new GenericProviderSpecError(`generic provider "${spec.id}" has invalid authMode`);
+  }
+  if (spec.authMode === "none") {
+    if (spec.envKey !== undefined) {
+      throw new GenericProviderSpecError(`generic provider "${spec.id}" cannot set envKey with authMode none`);
+    }
+    if (!isLoopbackUpstream(spec.baseUrl)) {
+      throw new GenericProviderSpecError(`generic provider "${spec.id}" requires a loopback baseUrl with authMode none`);
+    }
+  } else if (!spec.envKey) {
     throw new GenericProviderSpecError(`generic provider "${spec.id}" missing envKey`);
+  }
+  for (const model of spec.models ?? []) {
+    if (model.upstreamId !== undefined && (!model.upstreamId || !model.upstreamId.trim())) {
+      throw new GenericProviderSpecError(`generic provider "${spec.id}" model "${model.id}" has invalid upstreamId`);
+    }
   }
   if (!spec.defaultModel) {
     throw new GenericProviderSpecError(`generic provider "${spec.id}" missing defaultModel`);
@@ -137,8 +164,10 @@ export function createGenericProvider(spec: GenericProviderSpec): Provider {
     shortcut: spec.shortcut ?? spec.id,
     displayName: spec.displayName ?? spec.id,
     defaultBaseUrl: spec.baseUrl,
-    baseUrlEnv: `${spec.envKey.replace(/_API_KEY$/i, "")}_BASE_URL`,
-    envKeys: [spec.envKey] as const,
+    baseUrlEnv: spec.envKey
+      ? `${spec.envKey.replace(/_API_KEY$/i, "")}_BASE_URL`
+      : `${spec.id.toUpperCase()}_BASE_URL`,
+    envKeys: spec.envKey ? [spec.envKey] : [],
     defaultModel: spec.defaultModel,
     builtinModels: declaredModels,
     wireApi,

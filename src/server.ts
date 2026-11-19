@@ -445,30 +445,66 @@ export function selectProvider(
   // candidate is blocked we still route the primary so the client receives the
   // upstream's real 429 (zero synthesized errors, codex paces itself off the
   // relayed Retry-After).
+  // A derived model@provider slug names the preferred generic provider. Only
+  // expand a valid, configured instance; arbitrary aliases keep their resolver
+  // semantics, and backups must declare the same canonical model id.
+  const preferred = PROVIDER_LIST.find((p) =>
+    !BUILTIN_IDS.has(p.id) && cfg.providers[p.id]
+    && p.builtinModels?.some((model) => `${model.id}@${p.id}` === clientModel)
+  );
+  const preferredModel = preferred?.builtinModels?.find(
+    (model) => `${model.id}@${preferred.id}` === clientModel
+  );
   const pass1: SelectedProvider[] = [];
   for (const p of PROVIDER_LIST) {
     if (BUILTIN_IDS.has(p.id)) continue;
     const isOpenCatalog = !p.builtinModels || p.builtinModels.length === 0;
     if (isOpenCatalog) continue;
-    const resolved = p.resolveModel(clientModel);
+    const resolved = preferredModel
+      ? p.builtinModels.find((model) => model.id === preferredModel.id)
+      : p.resolveModel(clientModel);
     if (!resolved) continue;
     const runtime = cfg.providers[p.id];
     if (!runtime) continue;
     pass1.push({
       provider: p,
       runtime,
-      upstreamModel: resolved.id,
+      upstreamModel: resolved.upstreamId ?? resolved.id,
       modelInfo: resolved,
       rewriteNotice: null,
     });
   }
   if (pass1.length > 0) {
+    if (preferred) {
+      const index = pass1.findIndex((sp) => sp.provider.id === preferred.id);
+      if (index > 0) pass1.unshift(...pass1.splice(index, 1));
+    }
     const candidates: RouteCandidate<SelectedProvider>[] = pass1.map((sp) => ({
       lane: sp,
       providerId: sp.provider.id,
       modelId: sp.upstreamModel,
     }));
-    return firstOpenLane(candidates) ?? pass1[0];
+    const available = firstOpenLane(candidates);
+    const selected = available ?? pass1[0];
+    if (!available) {
+      log.warn("upstream route has no available candidate", {
+        clientModel,
+        preferredProvider: pass1[0].provider.id,
+        actualProvider: selected.provider.id,
+        upstreamModel: selected.upstreamModel,
+        reason: "all_candidates_in_cooldown",
+        candidates: pass1.map((sp) => sp.provider.id),
+      });
+    } else if (selected !== pass1[0]) {
+      log.info("upstream failover route selected", {
+        clientModel,
+        preferredProvider: pass1[0].provider.id,
+        actualProvider: selected.provider.id,
+        upstreamModel: selected.upstreamModel,
+        reason: "preferred_provider_in_cooldown",
+      });
+    }
+    return selected;
   }
 
   // Pass 2: built-in providers (mimo, deepseek) — only reached when no
@@ -479,16 +515,18 @@ export function selectProvider(
     const runtime = cfg.providers[p.id];
     if (!runtime) continue;
     const resolved = p.resolveModel(clientModel);
+    const fallback = resolved ?? p.resolveModel(p.defaultModel);
+    const upstreamModel = fallback?.upstreamId ?? fallback?.id ?? p.defaultModel;
     return {
       provider: p,
       runtime,
-      upstreamModel: resolved?.id ?? p.defaultModel,
-      modelInfo: resolved ?? p.resolveModel(p.defaultModel),
+      upstreamModel,
+      modelInfo: fallback,
       rewriteNotice: resolved
         ? null
         : {
             from: clientModel,
-            to: p.defaultModel,
+            to: upstreamModel,
             reason: "matched provider catalog but unknown model id → using provider's defaultModel",
           },
     };
@@ -504,7 +542,7 @@ export function selectProvider(
     const runtime = p ? cfg.providers[p.id] : null;
     if (p && runtime) {
       const resolved = p.resolveModel(override.modelId);
-      const upstreamModel = resolved?.id ?? override.modelId;
+      const upstreamModel = resolved?.upstreamId ?? resolved?.id ?? override.modelId;
       return {
         provider: p,
         runtime,
@@ -529,12 +567,13 @@ export function selectProvider(
     throw new Error(`provider ${cfg.defaultProviderId} has no runtime (missing api key)`);
   }
   const resolved = provider.resolveModel(clientModel);
-  const upstreamModel = resolved?.id ?? provider.defaultModel;
+  const fallback = resolved ?? provider.resolveModel(provider.defaultModel);
+  const upstreamModel = fallback?.upstreamId ?? fallback?.id ?? provider.defaultModel;
   return {
     provider,
     runtime,
     upstreamModel,
-    modelInfo: resolved ?? provider.resolveModel(provider.defaultModel),
+    modelInfo: fallback,
     rewriteNotice: resolved
       ? null
       : {

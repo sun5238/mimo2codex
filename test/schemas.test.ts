@@ -19,6 +19,15 @@ function loadValidator(schemaFile: string) {
 }
 
 describe("schemas/providers.schema.json", () => {
+  it("allows only explicitly configured no-key providers, with optional upstreamId", () => {
+    const { validate, errorsText } = loadValidator("providers.schema.json");
+    const local = { id: "theta", baseUrl: "http://localhost:3030/v1", authMode: "none",
+      defaultModel: "glm-5.3", models: [{ id: "glm-5.3", upstreamId: "GLM-5.3" }] };
+    expect(validate({ providers: [local] }), errorsText()).toBe(true);
+    expect(validate({ providers: [{ ...local, envKey: "THETA_API_KEY" }] })).toBe(false);
+    expect(validate({ providers: [{ ...local, authMode: "bearer" }] })).toBe(false);
+    expect(validate({ providers: [{ ...local, baseUrl: "https://remote.example/v1" }] })).toBe(false);
+  });
   it("accepts an editor schema reference and loader-compatible uppercase ids", () => {
     const { validate, errorsText } = loadValidator("providers.schema.json");
     const doc = {

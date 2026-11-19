@@ -14,6 +14,8 @@ export interface ProviderRuntime {
 
 export interface ProviderModel {
   id: string;
+  // Wire model id for providers whose spelling differs from the catalog id.
+  upstreamId?: string;
   aliases?: string[];
   displayName?: string;
   supportsImages?: boolean;

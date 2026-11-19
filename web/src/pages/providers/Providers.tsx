@@ -144,7 +144,7 @@ export function Providers() {
       setError(t("form.validate.baseUrlRequired"));
       return;
     }
-    if (!values.envKey.trim()) {
+    if (values.authMode !== "none" && !values.envKey?.trim()) {
       setError(t("form.validate.envKeyRequired"));
       return;
     }

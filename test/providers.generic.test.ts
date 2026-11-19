@@ -24,6 +24,28 @@ afterEach(() => {
 });
 
 describe("createGenericProvider", () => {
+  it("accepts unauthenticated loopback providers and rejects remote ones", () => {
+    const spec = {
+      id: "theta",
+      baseUrl: "http://localhost:3030/v1",
+      authMode: "none" as const,
+      defaultModel: "glm-5.3",
+      models: [{ id: "glm-5.3", upstreamId: "GLM-5.3" }],
+    };
+    const provider = createGenericProvider(spec);
+    expect(provider.envKeys).toEqual([]);
+    expect(provider.baseUrlEnv).toBe("THETA_BASE_URL");
+    expect(provider.resolveModel("glm-5.3")?.upstreamId).toBe("GLM-5.3");
+    expect(() => createGenericProvider({ ...spec, baseUrl: "https://remote.example/v1" }))
+      .toThrow(/loopback/);
+    expect(() => createGenericProvider({ ...spec, envKey: "THETA_API_KEY" }))
+      .toThrow(/cannot set envKey/);
+    expect(() => createGenericProvider({ ...spec, models: [{ id: "glm-5.3", upstreamId: "" }] }))
+      .toThrow(/upstreamId/);
+    expect(() => createGenericProvider({ ...spec, authMode: "bearer" }))
+      .toThrow(/missing envKey/);
+  });
+
   it("builds a working provider from a minimal spec", () => {
     const p = createGenericProvider({
       id: "qwen",
@@ -156,6 +178,16 @@ describe("loadGenericProviders", () => {
     const result = loadGenericProviders({}, tmp);
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe("qwen");
+  });
+
+  it("preserves no-auth mode and an upstream model id from providers.json", () => {
+    writeFileSync(join(tmp, "providers.json"), JSON.stringify({ providers: [{
+      id: "theta", baseUrl: "http://[::1]:3030/v1", authMode: "none",
+      defaultModel: "glm-5.3", models: [{ id: "glm-5.3", upstreamId: "GLM-5.3" }],
+    }] }));
+    const [provider] = loadGenericProviders({}, tmp);
+    expect(provider.envKeys).toEqual([]);
+    expect(provider.resolveModel("glm-5.3")?.upstreamId).toBe("GLM-5.3");
   });
 
   it("MIMO2CODEX_PROVIDERS_FILE override takes precedence", () => {

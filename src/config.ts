@@ -1,4 +1,5 @@
 import { byShortcut, isProviderId, PROVIDER_LIST, PROVIDERS } from "./providers/registry.js";
+import { isLoopbackUpstream } from "./providers/generic.js";
 import type { Provider, ProviderId, ProviderRuntime } from "./providers/types.js";
 import { resolveDataDir } from "./db/dataDir.js";
 import type { ContextOverflowMode } from "./upstream/openaiCompatClient.js";
@@ -225,7 +226,8 @@ function resolveProviderRuntime(
   const apiKeyFromCli = isDefault ? parsed.apiKey : undefined;
   const baseUrlFromCli = isDefault ? parsed.baseUrl : undefined;
 
-  let apiKey = apiKeyFromCli;
+  const noAuth = provider.envKeys.length === 0;
+  let apiKey = noAuth ? "" : apiKeyFromCli;
   if (!apiKey) {
     for (const k of provider.envKeys) {
       const v = env[k];
@@ -235,7 +237,8 @@ function resolveProviderRuntime(
       }
     }
   }
-  if (!apiKey) return null;
+  if (!apiKey && !noAuth) return null;
+  const resolvedKey = apiKey ?? "";
 
   // Priority: CLI --base-url > env > key-based inference > defaultBaseUrl.
   // Key-based inference handles MiMo's tp-* / sk-* tiers — using the wrong
@@ -244,18 +247,22 @@ function resolveProviderRuntime(
   const baseUrl =
     blankToUndefined(baseUrlFromCli) ??
     blankToUndefined(env[provider.baseUrlEnv]) ??
-    provider.inferBaseUrlFromKey?.(apiKey) ??
+    provider.inferBaseUrlFromKey?.(resolvedKey) ??
     provider.defaultBaseUrl;
+  if (noAuth && !isLoopbackUpstream(baseUrl)) {
+    throw new Error(`provider "${provider.id}" with authMode none requires a loopback base URL`);
+  }
   return {
-    apiKey,
+    apiKey: resolvedKey,
     baseUrl,
-    flags: provider.detectFlags(apiKey, baseUrl),
+    flags: provider.detectFlags(resolvedKey, baseUrl),
   };
 }
 
 export function buildConfig(parsed: ParsedArgs, env: NodeJS.ProcessEnv, version: string): Config {
   const exposeReasoningEnv = env.MIMO2CODEX_NO_REASONING ? false : true;
-  const verboseEnv = !!env.MIMO2CODEX_VERBOSE;
+  const verboseValue = env.MIMO2CODEX_VERBOSE?.trim().toLowerCase();
+  const verboseEnv = verboseValue === "1" || verboseValue === "true";
 
   // Resolve default provider. --model accepts either a known shortcut ("ds")
   // or a full provider id ("deepseek"). Default = mimo.

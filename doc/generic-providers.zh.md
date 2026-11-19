@@ -68,8 +68,21 @@ Codex 经 `model_catalog_url` 拉取完整的 `ModelInfo` 目录（`GET
 `contextWindow`，各 provider 都必须与基础记录一致；不同 provider 实际上限
 不同则无法由一条共享记录表达，会明确报错而不是悄悄覆盖。新增提供同一模型
 的 provider 不需要复制目录记录；新增基础模型才需要。`@provider.id` 显式
-点名上游，不自动换道；裸名仍可路由，也可供静态文件使用，但不列入远端目录。
+指定 generic provider 的首选上游，而非锁定：`glm-5.3@anoe` 优先走 anoe，
+其他已配置且声明相同基础 ID `glm-5.3` 的 generic provider 为备用站。
+连续两次 HTTP 429 后熔断，冷却期间后续请求转向可用备用站；冷却到期后
+重新尝试首选站。全部候选熔断时仍请求首选站并透传真实错误。其他错误和
+流中断不触发该熔断器，网关不会自动重放当前失败请求。裸名仍按配置顺序
+路由，但不发布在远端目录中。
 OpenAI 风格 `/v1/models` 是独立列表。
+
+无需 `--verbose` 或管理台存储，网关 stderr 默认输出主备事件：
+`upstream circuit breaker opened` / `reopened` 包含提供方、实际模型名、
+连续 429 次数、`cooldownMs` 和 `retryAt`；每次备用请求的
+`upstream failover route selected` 包含 `clientModel`、`preferredProvider`
+与 `actualProvider`。`upstream circuit breaker recovered` 表示成功响应头
+已到达，不表示整段流已完成。全部候选仍在冷却时输出 WARN
+`upstream route has no available candidate`。这些事件不包含凭据、URL 或请求正文。
 
 默认目录文件不存在时普通代理流量仍可用，`/model_catalog` 则返回 503，
 不会在缺少必填元数据时生成伪目录。显式指定的文件不存在、JSON 损坏、

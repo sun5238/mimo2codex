@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   callOpenAICompat,
+  callResponsesPassthrough,
   UpstreamError,
   type UpstreamConfig,
 } from "../src/upstream/openaiCompatClient.js";
@@ -26,6 +27,20 @@ afterEach(() => {
 });
 
 describe("upstream retry / 429 fallback", () => {
+  it("omits Authorization for an unauthenticated Responses upstream", async () => {
+    const fake = vi.fn(async () => jsonOk());
+    vi.stubGlobal("fetch", fake);
+    await callResponsesPassthrough(
+      { ...baseCfg, apiKey: "" },
+      { model: "GLM-5.3", input: [], stream: false },
+      new AbortController().signal
+    );
+    const [url, options] = fake.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://upstream.test/v1/responses");
+    expect(options.headers).not.toHaveProperty("Authorization");
+    expect(JSON.parse(options.body as string).model).toBe("GLM-5.3");
+  });
+
   it("retries a 429 and succeeds once the upstream recovers", async () => {
     const calls: number[] = [];
     const fake = vi.fn(async () => {
