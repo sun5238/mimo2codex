@@ -13,8 +13,9 @@ import { log } from "../util/log.js";
 //   2. (泳道, 模型) 熔断器：同一 base 模型在多泳道间互为备份；任一
 //      (provider, model) 连续 2 次 429 → OPEN（冷却 90s 起步、探测失败
 //      翻倍、封顶 240s），冷却到期 HALF-OPEN 试水，路由层跳过 OPEN-in-
-//      cooldown 的候选（全堵则照走 primary 收真实 429，零合成错误）。
-//      只计 429（mid-stream 断流不计数）；成功即清零/闭环。状态在进程
+//      cooldown 的候选（全堵则照走 primary 收真实上游错误）。
+//      HTTP 429 按两次计数；上游不可达立即短时冷却。mid-stream 断流不计数；
+//      成功即清零/闭环。状态在进程
 //      内存——网关重启清零，两发 429 即可重新学出，可接受。
 
 // ── Retry-After 染色 ─────────────────────────────────────────────────────
@@ -99,6 +100,22 @@ export function recordLane429(
       retryAt: new Date(now + s.cooldownMs).toISOString(),
     });
   }
+}
+
+// An unreachable upstream cannot serve the current request. Cool it down at
+// once, then periodically allow a probe so a restarted gateway can recover.
+export function recordLaneUnavailable(providerId: string, modelId: string, now = Date.now()): void {
+  const s = stateOf(providerId, modelId);
+  const reopening = s.openedAt !== null;
+  if (reopening) s.cooldownMs = Math.min(s.cooldownMs * 2, MAX_COOLDOWN_MS);
+  s.openedAt = now;
+  log.info(reopening ? "upstream circuit breaker reopened" : "upstream circuit breaker opened", {
+    provider: providerId,
+    upstreamModel: modelId,
+    reason: "upstream_unreachable",
+    cooldownMs: s.cooldownMs,
+    retryAt: new Date(now + s.cooldownMs).toISOString(),
+  });
 }
 
 // 一次成功（2xx 响应到达）：清零计数、闭环熔断、冷却回基数。

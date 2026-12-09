@@ -146,6 +146,33 @@ describe("upstream retry / 429 fallback", () => {
     expect(fake).toHaveBeenCalledTimes(2);
   });
 
+  it("fails fast when a loopback upstream refuses the connection", async () => {
+    const fake = vi.fn(async () => {
+      throw Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+      });
+    });
+    vi.stubGlobal("fetch", fake);
+    await expect(callResponsesPassthrough(
+      { ...baseCfg, baseUrl: "http://localhost:3030/v1" },
+      { model: "GLM-5.3", input: "hello", stream: true },
+      new AbortController().signal
+    )).rejects.toMatchObject({ status: 502, code: "upstream_unreachable" });
+    expect(fake).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps transient connection retries for non-loopback upstreams", async () => {
+    const fake = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new TypeError("fetch failed"), {
+        cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+      }))
+      .mockResolvedValueOnce(jsonOk());
+    vi.stubGlobal("fetch", fake);
+    const result = await callOpenAICompat(baseCfg, chat, new AbortController().signal);
+    expect(result.status).toBe(200);
+    expect(fake).toHaveBeenCalledTimes(2);
+  });
+
   it("honors a numeric Retry-After header (and still recovers)", async () => {
     let n = 0;
     const fake = vi.fn(async () =>

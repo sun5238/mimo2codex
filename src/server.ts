@@ -7,6 +7,7 @@ import {
   type StreamPipelineResult,
 } from "./translate/streamToSse.js";
 import { iterChatStreamChunks } from "./upstream/chatStream.js";
+import { createResponsesUsageTracker } from "./upstream/responsesUsage.js";
 import { maybeCompactChat, type ChatCaller } from "./translate/autoCompact.js";
 import {
   callOpenAICompat,
@@ -38,14 +39,14 @@ import {
   firstOpenLane,
   injectedRetryAfterSec,
   recordLane429,
+  recordLaneUnavailable,
   recordLaneSuccess,
   type RouteCandidate,
 } from "./upstream/throttle.js";
 
 // ── P3: (lane, model) tracking ────────────────────────────────────────────
-// Wrap every upstream call so the breaker sees 429s (record) and successes
-// (reset/close). Only 429s count — mid-stream breaks and other statuses are
-// invisible to the breaker by design.
+// Track HTTP 429 and unreachable upstreams by lane/model; successes reset the
+// breaker. Mid-stream failures and other HTTP statuses do not trip it.
 async function trackLane<T>(
   provider: Provider,
   upstreamModel: string,
@@ -58,6 +59,8 @@ async function trackLane<T>(
   } catch (err) {
     if (err instanceof UpstreamError && err.status === 429) {
       recordLane429(provider.id, upstreamModel);
+    } else if (err instanceof UpstreamError && err.code === "upstream_unreachable") {
+      recordLaneUnavailable(provider.id, upstreamModel);
     }
     throw err;
   }
@@ -440,11 +443,10 @@ export function selectProvider(
   // `mimo-v2.5-pro`) without the built-in intercepting.
   //
   // P3: collect ALL matching candidates first, then pick the first one whose
-  // (lane, model) breaker is not OPEN — consecutive 429s fail traffic over to
-  // the mutual-backup lane (same base model on another provider). When every
-  // candidate is blocked we still route the primary so the client receives the
-  // upstream's real 429 (zero synthesized errors, codex paces itself off the
-  // relayed Retry-After).
+  // (lane, model) breaker is not OPEN — repeated 429s or an unreachable lane
+  // fail traffic over to a mutual backup. When every candidate is blocked we
+  // still route the primary so the client receives its real upstream error
+  // (429 with Retry-After, or an unreachable-upstream 502).
   // A derived model@provider slug names the preferred generic provider. Only
   // expand a valid, configured instance; arbitrary aliases keep their resolver
   // semantics, and backups must declare the same canonical model id.
@@ -1405,6 +1407,7 @@ async function handleResponsesPassthrough(
   res.on("close", () => clearInterval(keepalive));
 
   let streamError: Error | null = null;
+  const usageTracker = cfg.adminEnabled ? createResponsesUsageTracker() : null;
   try {
     if (!upstreamRes.body) {
       throw new Error("upstream responded without a body");
@@ -1415,6 +1418,7 @@ async function handleResponsesPassthrough(
       if (done) break;
       if (value && value.length > 0) {
         res.write(Buffer.from(value));
+        usageTracker?.feed(value);
       }
     }
     if (!res.writableEnded) res.end();
@@ -1427,13 +1431,15 @@ async function handleResponsesPassthrough(
     }
   } finally {
     clearInterval(keepalive);
+    const usage = usageTracker?.finish();
     recordLog(cfg, {
       ...baseEntry,
       status_code: streamError ? 500 : 200,
       duration_ms: Date.now() - startedAt,
-      prompt_tokens: null,
-      completion_tokens: null,
-      total_tokens: null,
+      prompt_tokens: usage?.input_tokens ?? null,
+      completion_tokens: usage?.output_tokens ?? null,
+      total_tokens: usage?.total_tokens ?? null,
+      cached_tokens: usage?.cached_tokens ?? null,
       error_code: streamError ? "stream_error" : rewriteLogFields.error_code,
       error_snippet: streamError ? streamError.message : rewriteLogFields.error_snippet,
       response_body: null,

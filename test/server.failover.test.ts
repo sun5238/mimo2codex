@@ -6,7 +6,7 @@ import { createGenericProvider } from "../src/providers/generic.js";
 import { deriveLaneAliases } from "../src/providers/laneAliases.js";
 import { initRegistry } from "../src/providers/registry.js";
 import { startServer } from "../src/server.js";
-import { resetBreaker } from "../src/upstream/throttle.js";
+import { recordLane429, resetBreaker } from "../src/upstream/throttle.js";
 
 let server: Server | undefined;
 
@@ -23,6 +23,72 @@ afterEach(async () => {
 });
 
 describe("Responses gateway GLM primary/backup", () => {
+  it.each([false, true])("skips a refused backup on the next request (stream=%s)", async (stream) => {
+    const providers = [
+      createGenericProvider({
+        id: "anoe", baseUrl: "https://primary.example/v1", envKey: "ANOE_API_KEY",
+        defaultModel: "glm-5.3", wireApi: "responses", models: [{ id: "glm-5.3" }],
+      }),
+      createGenericProvider({
+        id: "theta", baseUrl: "http://localhost:3030/v1", authMode: "none",
+        defaultModel: "glm-5.3", wireApi: "responses",
+        models: [{ id: "glm-5.3", upstreamId: "GLM-5.3" }],
+      }),
+    ];
+    deriveLaneAliases(providers);
+    initRegistry(providers);
+    resetBreaker();
+    recordLane429("anoe", "glm-5.3");
+    recordLane429("anoe", "glm-5.3");
+    vi.stubEnv("MIMO2CODEX_UPSTREAM_MAX_RETRIES", "2");
+    vi.stubEnv("MIMO2CODEX_UPSTREAM_RETRY_BASE_MS", "50");
+    const cfg = {
+      host: "127.0.0.1", port: 0, adminEnabled: false, authMode: "off", dataDir: "",
+      defaultProviderId: "anoe", userAgent: "mimo2codex/test", contextOverflowMode: "passthrough",
+      providers: {
+        anoe: { baseUrl: providers[0].defaultBaseUrl, apiKey: "test-key", flags: {} },
+        theta: { baseUrl: providers[1].defaultBaseUrl, apiKey: "", flags: {} },
+      },
+    } as unknown as Config;
+    const realFetch = globalThis.fetch;
+    const upstreamCalls: string[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("http://127.0.0.1:")) return realFetch(input, init);
+      upstreamCalls.push(url);
+      if (url.startsWith("http://localhost:3030/")) {
+        throw Object.assign(new TypeError("fetch failed"), {
+          cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+        });
+      }
+      return stream
+        ? new Response('event: response.completed\ndata: {"type":"response.completed"}\n\n', {
+          headers: { "Content-Type": "text/event-stream" },
+        })
+        : Response.json({ id: "resp_primary", output: [] });
+    });
+    server = startServer(cfg);
+    await new Promise<void>((resolve, reject) => {
+      server!.once("error", reject);
+      server!.listen(0, "127.0.0.1", resolve);
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("missing server port");
+    const request = () => fetch(`http://127.0.0.1:${address.port}/v1/responses`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "glm-5.3@anoe", input: "hello", stream }),
+    });
+    const refused = await request();
+    expect(refused.status).toBe(502);
+    expect(await refused.text()).toContain("upstream_unreachable");
+    const recovered = await request();
+    expect(recovered.status).toBe(200);
+    await recovered.text();
+    expect(upstreamCalls).toEqual([
+      "http://localhost:3030/v1/responses", "https://primary.example/v1/responses",
+    ]);
+  });
+
   it.each([false, true])("fails preferred GLM over after two 429s (stream=%s)", async (stream) => {
     const providers = [
       createGenericProvider({

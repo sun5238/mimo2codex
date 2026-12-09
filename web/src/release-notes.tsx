@@ -63,6 +63,26 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     highlights: [
       {
         kind: "fixed",
+        title: { en: "Stopped local backups no longer trap retries", zh: "本机备用网关关闭后自动避开故障通道" },
+        description: {
+          en: "A refused local gateway fails fast and cools its model lane. Later requests try another provider; the lane is probed again after cooldown.",
+          zh: "本机网关拒绝连接时立即进入模型通道冷却；后续请求尝试其他提供方，冷却结束后自动探测恢复。",
+        },
+        location: { en: "Gateway terminal logs", zh: "网关终端日志" },
+      },
+      {
+        kind: "fixed",
+        title: { en: "Streaming Responses now count tokens", zh: "Responses 流式请求现在会统计 Token" },
+        description: {
+          en: "Usage reported by the upstream is recorded for streamed Responses without changing what Codex receives. Older unrecorded streams cannot be reconstructed.",
+          zh: "流式 Responses 会记录上游返回的用量，发给 Codex 的内容保持不变；此前未记录的流式请求无法补算。",
+        },
+        location: { en: "Overview / Token usage", zh: "概览 / Token 消耗" },
+        ctaLabel: { en: "Open Overview", zh: "打开概览" },
+        ctaPath: "/",
+      },
+      {
+        kind: "fixed",
         title: { en: "VERBOSE=0 keeps request bodies out of debug logs", zh: "VERBOSE=0 正确关闭请求正文日志" },
         description: {
           en: "Only VERBOSE=1 or true enables DEBUG logging. Default failover INFO/WARN events remain visible without full request bodies.",

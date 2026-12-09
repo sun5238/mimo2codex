@@ -10,6 +10,7 @@ import {
   isLaneOpen,
   recordLane429,
   recordLaneSuccess,
+  recordLaneUnavailable,
   resetBreaker,
 } from "../src/upstream/throttle.js";
 import { UpstreamError } from "../src/upstream/openaiCompatClient.js";
@@ -117,6 +118,18 @@ describe("lane breaker", () => {
     expect(isLaneOpen(LANE, MODEL, t0 + 1)).toBe(true);
     recordLaneSuccess(LANE, MODEL);
     expect(isLaneOpen(LANE, MODEL, t0 + 1)).toBe(false);
+  });
+
+  it("cools an unreachable lane immediately, probes after cooldown and recovers", () => {
+    const t0 = 1_000_000;
+    recordLaneUnavailable(LANE, MODEL, t0);
+    expect(isLaneOpen(LANE, MODEL, t0 + 1)).toBe(true);
+    expect(isLaneOpen("backup", MODEL, t0 + 1)).toBe(false);
+    expect(isLaneOpen(LANE, MODEL, t0 + BASE_COOLDOWN_MS)).toBe(false);
+    recordLaneUnavailable(LANE, MODEL, t0 + BASE_COOLDOWN_MS);
+    expect(isLaneOpen(LANE, MODEL, t0 + BASE_COOLDOWN_MS * 3 - 1)).toBe(true);
+    recordLaneSuccess(LANE, MODEL);
+    expect(isLaneOpen(LANE, MODEL, t0 + BASE_COOLDOWN_MS + 1)).toBe(false);
   });
 
   it("keys are (lane, model): sibling models on the same lane are unaffected", () => {

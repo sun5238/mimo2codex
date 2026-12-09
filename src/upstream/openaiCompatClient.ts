@@ -262,9 +262,14 @@ async function postUpstream(
             `or shrink the conversation / image and retry.`,
         });
       }
-      // Network-level failure (connect refused / DNS / reset). Retry with
-      // backoff like a transient status, then give up with a 502.
-      if (attempt < maxRetries) {
+      // A stopped local gateway will not recover during this request. Let the
+      // routing breaker try another lane instead of burning the retry budget.
+      const host = new URL(url).hostname;
+      const refusedLoopback = detail.code === "ECONNREFUSED" &&
+        (host === "localhost" || host === "127.0.0.1" || host === "[::1]");
+      // Other network failures may be transient: retry with backoff, then
+      // report a 502 so the routing layer can cool down this lane.
+      if (!refusedLoopback && attempt < maxRetries) {
         const delay = retryDelayMs(null, attempt, baseMs);
         log.warn(
           `upstream connect failed, retry ${attempt + 1}/${maxRetries} in ${delay}ms`,
